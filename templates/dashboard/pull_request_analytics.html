@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% block title %}PR Analytics | ZenPulse{% endblock %}
+{% block content %}
+<section class="bg-white rounded-xl shadow p-4">
+  <h1 class="text-2xl font-semibold">Pull Request Analytics</h1>
+</section>
+
+<section class="grid lg:grid-cols-3 gap-4">
+  <article class="lg:col-span-2 bg-white rounded-xl shadow p-4 overflow-auto">
+    <h2 class="font-semibold mb-2">Pull Requests</h2>
+    <table class="w-full text-sm">
+      <thead><tr class="border-b text-left"><th>#</th><th>Author</th><th>State</th><th>Merged At</th><th>Merge Hours</th></tr></thead>
+      <tbody>
+      {% for pr in pull_requests %}
+        <tr class="border-b"><td>{{ pr.github_pr_number }}</td><td>{{ pr.author.github_username|default:'Unknown' }}</td><td>{{ pr.state }}</td><td>{{ pr.merged_at|default:'-' }}</td><td>{{ pr.time_to_merge_hours|default:'-' }}</td></tr>
+      {% empty %}
+        <tr><td colspan="5">No pull request data.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </article>
+  <article class="bg-white rounded-xl shadow p-4">
+    <h2 class="font-semibold mb-2">Review Participation</h2>
+    <ul class="text-sm space-y-2">
+      {% for row in review_participation %}<li class="border-b pb-1">{{ row.reviewer__github_username|default:'Unknown' }}: {{ row.reviews_submitted }}</li>{% empty %}<li>No review data.</li>{% endfor %}
+    </ul>
+  </article>
+</section>
+{% endblock %}

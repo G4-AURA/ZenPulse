@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% block title %}Rankings | ZenPulse{% endblock %}
+{% block content %}
+<section class="bg-white rounded-xl shadow p-4">
+  <h1 class="text-2xl font-semibold">Developer Rankings</h1>
+  <p class="text-sm text-slate-600">Sprint: {{ sprint.name|default:'N/A' }}</p>
+</section>
+
+<section class="grid lg:grid-cols-2 gap-4">
+  <article class="bg-white rounded-xl shadow p-4">
+    <h2 class="font-semibold mb-2">Tasks Closed</h2>
+    <table class="w-full text-sm">
+      {% for row in rankings.tasks_closed %}<tr class="border-b"><td>{{ row.assignee__github_username|default:'Unassigned' }}</td><td class="text-right">{{ row.value }}</td></tr>{% empty %}<tr><td>No data</td></tr>{% endfor %}
+    </table>
+  </article>
+  <article class="bg-white rounded-xl shadow p-4">
+    <h2 class="font-semibold mb-2">Points Completed</h2>
+    <table class="w-full text-sm">
+      {% for row in rankings.points_completed %}<tr class="border-b"><td>{{ row.assignee__github_username|default:'Unassigned' }}</td><td class="text-right">{{ row.value|default:0 }}</td></tr>{% empty %}<tr><td>No data</td></tr>{% endfor %}
+    </table>
+  </article>
+  <article class="bg-white rounded-xl shadow p-4">
+    <h2 class="font-semibold mb-2">Commits</h2>
+    <table class="w-full text-sm">
+      {% for row in rankings.commits %}<tr class="border-b"><td>{{ row.author__github_username|default:'Unknown' }}</td><td class="text-right">{{ row.value }}</td></tr>{% empty %}<tr><td>No data</td></tr>{% endfor %}
+    </table>
+  </article>
+  <article class="bg-white rounded-xl shadow p-4">
+    <h2 class="font-semibold mb-2">PRs Merged / Reviews</h2>
+    <table class="w-full text-sm">
+      {% for row in rankings.prs_merged %}<tr class="border-b"><td>{{ row.author__github_username|default:'Unknown' }}</td><td class="text-right">{{ row.value }}</td></tr>{% empty %}<tr><td>No data</td></tr>{% endfor %}
+    </table>
+  </article>
+</section>
+{% endblock %}

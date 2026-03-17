@@ -1,0 +1,25 @@
+<h2 class="font-semibold mb-3">SyncRun History</h2>
+<div class="overflow-auto">
+  <table class="w-full text-sm">
+    <thead>
+      <tr class="border-b text-left">
+        <th>ID</th><th>Started</th><th>Status</th><th>ZenHub</th><th>GitHub</th><th>Excel</th><th>Counts</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for run in sync_runs %}
+        <tr class="border-b">
+          <td>{{ run.id }}</td>
+          <td>{{ run.started_at }}</td>
+          <td>{{ run.status }}</td>
+          <td>{{ run.zenhub_ok }}</td>
+          <td>{{ run.github_ok }}</td>
+          <td>{{ run.excel_ok }}</td>
+          <td><code>{{ run.counts_json }}</code></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7" class="py-3 text-slate-500">No sync runs yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

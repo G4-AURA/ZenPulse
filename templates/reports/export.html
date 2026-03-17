@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% block title %}Report Export | ZenPulse{% endblock %}
+{% block content %}
+<section class="bg-white rounded-xl shadow p-4">
+  <h1 class="text-2xl font-semibold">Sprint Report Export</h1>
+  <form method="get" class="mt-3 flex gap-2 items-end">
+    <div>
+      <label class="text-sm">Sprint</label>
+      <select name="sprint" class="border rounded px-2 py-1">
+        <option value="">Select sprint</option>
+        {% for s in sprints %}
+          <option value="{{ s.id }}" {% if selected_sprint and selected_sprint.id == s.id %}selected{% endif %}>{{ s.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button class="bg-slate-900 text-white rounded px-3 py-2">Preview</button>
+    {% if selected_sprint %}
+      <a href="{% url 'reports:sprint_pdf' selected_sprint.id %}" class="bg-teal-700 text-white rounded px-3 py-2">Download PDF</a>
+    {% endif %}
+  </form>
+</section>
+
+{% if preview %}
+<section class="bg-white rounded-xl shadow p-4">
+  <h2 class="font-semibold">Preview</h2>
+  <p>Closed tasks: {{ preview.closed_tasks }}</p>
+  <p>Story points: {{ preview.story_points }}</p>
+  <p>Blocked tasks: {{ preview.blocked_tasks }}</p>
+  <p>Overdue tasks: {{ preview.overdue_tasks|length }}</p>
+</section>
+{% endif %}
+{% endblock %}

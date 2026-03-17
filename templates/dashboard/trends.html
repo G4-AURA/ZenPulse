@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% block title %}Trends | ZenPulse{% endblock %}
+{% block content %}
+<section class="bg-white rounded-xl shadow p-4">
+  <h1 class="text-2xl font-semibold">Trends</h1>
+</section>
+
+<section class="bg-white rounded-xl shadow p-4">
+  <h2 class="font-semibold mb-2">Throughput Trend</h2>
+  <canvas id="trend-chart"></canvas>
+</section>
+
+<section class="bg-white rounded-xl shadow p-4 overflow-auto">
+  <h2 class="font-semibold mb-2">Daily Project Snapshots</h2>
+  <table class="w-full text-sm">
+    <thead><tr class="border-b text-left"><th>Date</th><th>Open</th><th>Closed</th><th>Blocked</th><th>Overdue</th></tr></thead>
+    <tbody>
+      {% for snap in project_snapshots %}
+      <tr class="border-b"><td>{{ snap.snapshot_date }}</td><td>{{ snap.total_open_tasks }}</td><td>{{ snap.total_closed_tasks }}</td><td>{{ snap.blocked_tasks }}</td><td>{{ snap.overdue_tasks }}</td></tr>
+      {% empty %}<tr><td colspan="5">No snapshots yet.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+  const trendData = JSON.parse('{{ throughput_chart_json|escapejs }}');
+  new Chart(document.getElementById('trend-chart'), { type: 'line', data: trendData });
+</script>
+{% endblock %}

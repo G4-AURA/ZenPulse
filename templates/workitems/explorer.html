@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% block title %}Work Item Explorer | ZenPulse{% endblock %}
+{% block content %}
+<section class="bg-white rounded-xl shadow p-4">
+  <h1 class="text-2xl font-semibold">Work Item Explorer</h1>
+  <form method="get" class="mt-3 grid lg:grid-cols-5 gap-2 items-end text-sm">
+    <div><label>Status</label><input type="text" name="status" value="{{ request.GET.status }}" class="w-full border rounded px-2 py-1"></div>
+    <div><label>Assignee</label><input type="text" name="assignee" value="{{ request.GET.assignee }}" class="w-full border rounded px-2 py-1"></div>
+    <div><label>Blocked</label><select name="is_blocked" class="w-full border rounded px-2 py-1"><option value="">Any</option><option value="true">True</option><option value="false">False</option></select></div>
+    <div><label>Unassigned</label><select name="is_unassigned" class="w-full border rounded px-2 py-1"><option value="">Any</option><option value="true">True</option><option value="false">False</option></select></div>
+    <button class="bg-slate-900 text-white rounded px-3 py-2">Apply</button>
+  </form>
+</section>
+
+<section class="bg-white rounded-xl shadow p-4 overflow-auto">
+  <table class="w-full text-sm">
+    <thead><tr class="border-b text-left"><th>Key</th><th>Title</th><th>Status</th><th>Pipeline</th><th>Assignee</th><th>Blocked</th><th>Overdue</th></tr></thead>
+    <tbody>
+      {% for item in work_items %}
+      <tr class="border-b">
+        <td><a class="text-teal-700" href="{% url 'workitems:detail' item.id %}">{{ item.canonical_key }}</a></td>
+        <td>{{ item.external_title }}</td>
+        <td>{{ item.current_status }}</td>
+        <td>{{ item.pipeline_name|default:'-' }}</td>
+        <td>{{ item.assignee.github_username|default:'Unassigned' }}</td>
+        <td>{{ item.is_blocked }}</td>
+        <td>{% if item.excel_delayed_flag or item.excel_delay_days > 0 %}Yes{% else %}No{% endif %}</td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="7">No work items.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

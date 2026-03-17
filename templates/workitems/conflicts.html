@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% block title %}Data Quality | ZenPulse{% endblock %}
+{% block content %}
+<section class="bg-white rounded-xl shadow p-4">
+  <h1 class="text-2xl font-semibold">Conflicts & Data Quality</h1>
+  <div class="grid sm:grid-cols-3 gap-3 mt-3 text-sm">
+    <div class="bg-slate-100 rounded p-3">Missing assignees: <strong>{{ missing_assignees }}</strong></div>
+    <div class="bg-slate-100 rounded p-3">Missing estimates: <strong>{{ missing_estimates }}</strong></div>
+    <div class="bg-slate-100 rounded p-3">Missing sprint assignments: <strong>{{ missing_sprint_assignments }}</strong></div>
+  </div>
+</section>
+
+<section class="bg-white rounded-xl shadow p-4 overflow-auto">
+  <h2 class="font-semibold mb-2">Open Conflicts</h2>
+  <table class="w-full text-sm">
+    <thead><tr class="border-b text-left"><th>Work Item</th><th>Field</th><th>ZenHub</th><th>GitHub</th><th>Excel</th><th>Status</th></tr></thead>
+    <tbody>
+      {% for conflict in open_conflicts %}
+      <tr class="border-b"><td><a class="text-teal-700" href="{% url 'workitems:detail' conflict.work_item.id %}">{{ conflict.work_item.canonical_key }}</a></td><td>{{ conflict.field_name }}</td><td>{{ conflict.zenhub_value|default:'-' }}</td><td>{{ conflict.github_value|default:'-' }}</td><td>{{ conflict.excel_value|default:'-' }}</td><td>{{ conflict.resolution_status }}</td></tr>
+      {% empty %}
+      <tr><td colspan="6">No open conflicts.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="bg-white rounded-xl shadow p-4 overflow-auto">
+  <h2 class="font-semibold mb-2">Unmatched Excel Rows</h2>
+  <table class="w-full text-sm">
+    <thead><tr class="border-b text-left"><th>Task ID</th><th>Task Name</th><th>Status</th><th>Warning</th></tr></thead>
+    <tbody>
+      {% for row in unmatched_excel_rows %}
+      <tr class="border-b"><td>{{ row.task_id_raw|default:'-' }}</td><td>{{ row.task_name_raw|default:'-' }}</td><td>{{ row.import_status }}</td><td>{{ row.warning_message|default:'-' }}</td></tr>
+      {% empty %}
+      <tr><td colspan="4">No unmatched Excel rows.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

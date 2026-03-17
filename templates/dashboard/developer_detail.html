@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% block title %}Developer Detail | ZenPulse{% endblock %}
+{% block content %}
+<section class="bg-white rounded-xl shadow p-4">
+  <h1 class="text-2xl font-semibold">{{ developer.display_name|default:developer.github_username }}</h1>
+  <p class="text-sm text-slate-600">GitHub: {{ developer.github_username }}</p>
+</section>
+
+<section class="grid lg:grid-cols-2 gap-4">
+  <article class="bg-white rounded-xl shadow p-4">
+    <h2 class="font-semibold mb-2">Assigned Work Items</h2>
+    <ul class="text-sm space-y-2">
+      {% for item in work_items %}
+        <li class="border-b pb-1"><a class="text-teal-700" href="{% url 'workitems:detail' item.id %}">{{ item.canonical_key }}</a> - {{ item.external_title }}</li>
+      {% empty %}<li>No work items.</li>{% endfor %}
+    </ul>
+  </article>
+  <article class="bg-white rounded-xl shadow p-4">
+    <h2 class="font-semibold mb-2">Recent PRs</h2>
+    <ul class="text-sm space-y-2">
+      {% for pr in pull_requests %}<li class="border-b pb-1">#{{ pr.github_pr_number }} - {{ pr.title }}</li>{% empty %}<li>No pull requests.</li>{% endfor %}
+    </ul>
+  </article>
+</section>
+{% endblock %}

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { font-family: sans-serif; color: #0f172a; }
+    h1, h2 { margin-bottom: 6px; }
+    .muted { color: #475569; font-size: 12px; }
+    .card { border: 1px solid #cbd5e1; padding: 12px; margin-bottom: 8px; border-radius: 6px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { border-bottom: 1px solid #e2e8f0; padding: 6px; text-align: left; }
+  </style>
+</head>
+<body>
+  <h1>ZenPulse Sprint Summary</h1>
+  <p class="muted">Sprint: {{ sprint.name }} | {{ sprint.start_date }} to {{ sprint.end_date }}</p>
+
+  <div class="card">
+    <h2>Executive Summary</h2>
+    <p>Closed tasks: <strong>{{ closed_tasks }}</strong></p>
+    <p>Story points completed: <strong>{{ story_points }}</strong></p>
+    <p>Blocked tasks: <strong>{{ blocked_tasks }}</strong></p>
+    <p>Overdue tasks: <strong>{{ overdue_tasks|length }}</strong></p>
+  </div>
+
+  <div class="card">
+    <h2>Rankings</h2>
+    <table>
+      <thead><tr><th>Developer</th><th>Tasks Closed</th></tr></thead>
+      <tbody>
+        {% for row in rankings.tasks_closed %}
+        <tr><td>{{ row.assignee__github_username|default:'Unassigned' }}</td><td>{{ row.value }}</td></tr>
+        {% empty %}<tr><td colspan="2">No ranking rows.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Product Owner Commentary</h2>
+    {% for note in commentary %}
+      <p><strong>{{ note.title }}</strong>: {{ note.body }}</p>
+    {% empty %}
+      <p>No commentary added.</p>
+    {% endfor %}
+  </div>
+</body>
+</html>

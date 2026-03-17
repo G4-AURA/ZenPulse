@@ -1,0 +1,50 @@
+{% extends 'base.html' %}
+{% block title %}Sprint Dashboard | ZenPulse{% endblock %}
+{% block content %}
+<section class="bg-white rounded-xl shadow p-4">
+  <h1 class="text-2xl font-semibold">Sprint Dashboard</h1>
+  <form method="get" class="mt-3 flex gap-2 items-end">
+    <div>
+      <label class="text-sm">Sprint</label>
+      <select name="sprint" class="border rounded px-2 py-1">
+        {% for s in sprints %}
+          <option value="{{ s.id }}" {% if sprint and s.id == sprint.id %}selected{% endif %}>{{ s.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button class="bg-slate-900 text-white rounded px-3 py-2">Load</button>
+    {% if sprint %}
+      <a class="bg-teal-700 text-white rounded px-3 py-2" href="{% url 'reports:sprint_pdf' sprint.id %}">Export PDF</a>
+    {% endif %}
+  </form>
+</section>
+
+<section class="grid lg:grid-cols-2 gap-4">
+  <article class="bg-white rounded-xl shadow p-4"><h2 class="font-semibold mb-2">Daily Completion</h2><canvas id="daily-completion"></canvas></article>
+  <article class="bg-white rounded-xl shadow p-4"><h2 class="font-semibold mb-2">Daily Points</h2><canvas id="daily-points"></canvas></article>
+</section>
+
+<section class="bg-white rounded-xl shadow p-4">
+  <h2 class="font-semibold mb-2">Rankings (Current Sprint)</h2>
+  <div class="overflow-auto">
+    <table class="w-full text-sm">
+      <thead><tr class="text-left border-b"><th>Developer</th><th>Tasks Closed</th><th>PRs Merged</th><th>Reviews</th></tr></thead>
+      <tbody>
+      {% for row in rankings.tasks_closed %}
+        <tr class="border-b"><td>{{ row.assignee__github_username|default:'Unassigned' }}</td><td>{{ row.value }}</td><td>-</td><td>-</td></tr>
+      {% empty %}
+        <tr><td colspan="4" class="py-3 text-slate-500">No ranking data yet.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+  const completionData = JSON.parse('{{ daily_completion_chart_json|escapejs }}');
+  const pointsData = JSON.parse('{{ daily_points_chart_json|escapejs }}');
+  new Chart(document.getElementById('daily-completion'), { type: 'line', data: completionData });
+  new Chart(document.getElementById('daily-points'), { type: 'line', data: pointsData });
+</script>
+{% endblock %}

@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}New Commentary | ZenPulse{% endblock %}
+{% block content %}
+<section class="max-w-2xl mx-auto bg-white rounded-xl shadow p-6">
+  <h1 class="text-2xl font-semibold mb-4">Add Commentary</h1>
+  <form method="post" class="space-y-3">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="bg-slate-900 text-white rounded px-4 py-2">Save</button>
+  </form>
+</section>
+{% endblock %}
