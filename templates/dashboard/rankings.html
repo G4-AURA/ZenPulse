@@ -3,7 +3,36 @@
 {% block content %}
 <section class="bg-white rounded-xl shadow p-4">
   <h1 class="text-2xl font-semibold">Developer Rankings</h1>
-  <p class="text-sm text-slate-600">Sprint: {{ sprint.name|default:'N/A' }}</p>
+  <p class="text-sm text-slate-600 mt-1">Compares contribution metrics by developer for the selected sprint or fallback date window.</p>
+  <p class="text-sm text-slate-600">Period: {{ date_from }} to {{ date_to }}</p>
+  <form method="get" class="mt-3 flex gap-2 items-end">
+    <div>
+      <label class="text-sm">Sprint</label>
+      <select name="sprint" class="border rounded px-2 py-1">
+        <option value="">Auto (active/latest)</option>
+        {% for s in sprints %}
+          <option value="{{ s.id }}" {% if selected_sprint_id == s.id|stringformat:'s' %}selected{% endif %}>{{ s.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="text-sm">Branch</label>
+      <select name="branch" class="border rounded px-2 py-1">
+        {% for branch in branch_options %}
+          <option value="{{ branch }}" {% if selected_branch == branch %}selected{% endif %}>{{ branch }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button class="bg-slate-900 text-white rounded px-3 py-2">Apply</button>
+  </form>
+</section>
+
+<section class="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
+  <article class="bg-white rounded-xl shadow p-4"><p class="text-xs text-slate-500">Total Commits</p><p class="text-2xl font-bold">{{ kpi_total_commits }}</p></article>
+  <article class="bg-white rounded-xl shadow p-4"><p class="text-xs text-slate-500">Total Estimated Points</p><p class="text-2xl font-bold">{{ kpi_total_points|default:0 }}</p></article>
+  <article class="bg-white rounded-xl shadow p-4"><p class="text-xs text-slate-500">Total Additions</p><p class="text-2xl font-bold">{{ kpi_total_additions }}</p></article>
+  <article class="bg-white rounded-xl shadow p-4"><p class="text-xs text-slate-500">Total Deletions</p><p class="text-2xl font-bold">{{ kpi_total_deletions }}</p></article>
+  <article class="bg-white rounded-xl shadow p-4"><p class="text-xs text-slate-500">Code Churn (+/-)</p><p class="text-2xl font-bold">{{ kpi_code_churn }}</p></article>
 </section>
 
 <section class="grid lg:grid-cols-2 gap-4">
@@ -14,7 +43,7 @@
     </table>
   </article>
   <article class="bg-white rounded-xl shadow p-4">
-    <h2 class="font-semibold mb-2">Points Completed</h2>
+    <h2 class="font-semibold mb-2">Points (Estimated)</h2>
     <table class="w-full text-sm">
       {% for row in rankings.points_completed %}<tr class="border-b"><td>{{ row.assignee__github_username|default:'Unassigned' }}</td><td class="text-right">{{ row.value|default:0 }}</td></tr>{% empty %}<tr><td>No data</td></tr>{% endfor %}
     </table>
@@ -26,9 +55,15 @@
     </table>
   </article>
   <article class="bg-white rounded-xl shadow p-4">
-    <h2 class="font-semibold mb-2">PRs Merged / Reviews</h2>
+    <h2 class="font-semibold mb-2">PRs Merged</h2>
     <table class="w-full text-sm">
       {% for row in rankings.prs_merged %}<tr class="border-b"><td>{{ row.author__github_username|default:'Unknown' }}</td><td class="text-right">{{ row.value }}</td></tr>{% empty %}<tr><td>No data</td></tr>{% endfor %}
+    </table>
+  </article>
+  <article class="bg-white rounded-xl shadow p-4">
+    <h2 class="font-semibold mb-2">Reviews</h2>
+    <table class="w-full text-sm">
+      {% for row in rankings.reviews %}<tr class="border-b"><td>{{ row.reviewer__github_username|default:'Unknown' }}</td><td class="text-right">{{ row.value }}</td></tr>{% empty %}<tr><td>No data</td></tr>{% endfor %}
     </table>
   </article>
 </section>

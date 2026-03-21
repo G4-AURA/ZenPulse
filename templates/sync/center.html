@@ -1,16 +1,20 @@
 {% extends 'base.html' %}
 {% block title %}Sync Center | ZenPulse{% endblock %}
 {% block content %}
+<style>
+  .htmx-indicator { display: none; }
+  .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { display: inline; }
+</style>
 <section class="bg-white rounded-xl shadow p-4">
   <h1 class="text-2xl font-semibold">Sync Center</h1>
-  <p class="text-sm text-slate-600">Manual sync pulls ZenHub, GitHub and Excel in that order.</p>
-  <p class="text-xs text-slate-500 mt-1">Excel path: {{ excel_master_path|default:'Not configured' }}</p>
+  <p class="text-sm text-slate-600">Manual sync pulls data from GitHub only and updates run history live.</p>
   <p class="text-xs text-slate-500">Active repo: {{ active_repo_config|default:'Not configured' }}</p>
   <div class="mt-4 flex items-center gap-3">
-    <form method="post" action="{% url 'sync:sync_now' %}" hx-post="{% url 'sync:sync_now' %}" hx-target="#sync-history" hx-swap="innerHTML">
+    <form method="post" action="{% url 'sync:sync_now' %}" hx-post="{% url 'sync:sync_now' %}" hx-target="#sync-history" hx-swap="innerHTML" hx-indicator="#sync-indicator">
       {% csrf_token %}
       <button class="bg-teal-700 hover:bg-teal-800 text-white rounded px-4 py-2">Sync now</button>
     </form>
+    <span id="sync-indicator" class="htmx-indicator text-sm text-teal-700">Starting sync...</span>
     {% if last_sync %}
       <span class="text-sm">Last sync: <strong>{{ last_sync.started_at }}</strong> ({{ last_sync.status }})</span>
     {% endif %}
@@ -18,14 +22,18 @@
 </section>
 
 {% if last_sync %}
-<section class="grid sm:grid-cols-3 gap-3">
-  <article class="bg-white rounded-xl shadow p-4"><p class="text-xs text-slate-500">ZenHub</p><p class="text-xl font-bold">{{ last_sync.zenhub_ok }}</p></article>
+<section class="grid sm:grid-cols-1 gap-3">
   <article class="bg-white rounded-xl shadow p-4"><p class="text-xs text-slate-500">GitHub</p><p class="text-xl font-bold">{{ last_sync.github_ok }}</p></article>
-  <article class="bg-white rounded-xl shadow p-4"><p class="text-xs text-slate-500">Excel</p><p class="text-xl font-bold">{{ last_sync.excel_ok }}</p></article>
 </section>
 {% endif %}
 
-<section class="bg-white rounded-xl shadow p-4" id="sync-history">
+<section
+  class="bg-white rounded-xl shadow p-4"
+  id="sync-history"
+  hx-get="{% url 'sync:history' %}"
+  hx-trigger="load, every 5s"
+  hx-swap="innerHTML"
+>
   {% include 'sync/partials/run_history.html' %}
 </section>
 {% endblock %}

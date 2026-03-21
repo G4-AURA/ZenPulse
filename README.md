@@ -38,7 +38,6 @@ Standalone Django analytics application for GitHub performance reporting.
 ## Core commands
 
 - `python manage.py sync_all_sources`
-- `python manage.py import_excel`
 - `python manage.py recompute_snapshots`
 - `python manage.py backfill_snapshots --start-date 2026-01-01 --end-date 2026-01-31`
 
@@ -50,5 +49,8 @@ GitHub fine-grained PAT for `G4-AURA/Entrega-S1` should include:
 - Contents: Read
 - Issues: Read
 - Pull requests: Read
+- Projects: Read
 
-ZenHub requires a personal API key for GraphQL access.
+## Data source
+
+ZenPulse now syncs from GitHub only.

@@ -3,7 +3,7 @@
   <table class="w-full text-sm">
     <thead>
       <tr class="border-b text-left">
-        <th>ID</th><th>Started</th><th>Status</th><th>ZenHub</th><th>GitHub</th><th>Excel</th><th>Counts</th>
+        <th>ID</th><th>Started</th><th>Status</th><th>GitHub</th><th>Counts</th>
       </tr>
     </thead>
     <tbody>
@@ -11,14 +11,22 @@
         <tr class="border-b">
           <td>{{ run.id }}</td>
           <td>{{ run.started_at }}</td>
-          <td>{{ run.status }}</td>
-          <td>{{ run.zenhub_ok }}</td>
+          <td>
+            {% if run.status == 'running' %}
+              <span class="text-amber-600 font-semibold">running</span>
+            {% elif run.status == 'success' %}
+              <span class="text-emerald-700 font-semibold">success</span>
+            {% elif run.status == 'partial' %}
+              <span class="text-orange-700 font-semibold">partial</span>
+            {% else %}
+              <span class="text-rose-700 font-semibold">{{ run.status }}</span>
+            {% endif %}
+          </td>
           <td>{{ run.github_ok }}</td>
-          <td>{{ run.excel_ok }}</td>
           <td><code>{{ run.counts_json }}</code></td>
         </tr>
       {% empty %}
-        <tr><td colspan="7" class="py-3 text-slate-500">No sync runs yet.</td></tr>
+        <tr><td colspan="5" class="py-3 text-slate-500">No sync runs yet.</td></tr>
       {% endfor %}
     </tbody>
   </table>

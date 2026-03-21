@@ -2,23 +2,19 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from django.conf import settings
 from django.utils import timezone
 
-from apps.core.json_utils import to_jsonable
 from apps.analytics.services.snapshots import SnapshotService
+from apps.core.date_helpers import hours_between
+from apps.core.json_utils import to_jsonable
 from apps.integrations.clients.github import GitHubClient
-from apps.integrations.clients.zenhub import ZenHubClient
-from apps.integrations.excel.importer import ExcelImporter
 from apps.sync.models import RawApiPayload, SyncRun
-from apps.workitems.models import Developer, ExcelImportRow, PullRequest, RepositoryConfig, ReviewEvent
+from apps.workitems.models import Commit, Developer, PullRequest, ReviewEvent, Sprint, WorkItem, WorkItemSprint
 from apps.workitems.services.merge import WorkItemMergeService
-from apps.workitems.services.matching import cautious_excel_issue_match
 
 logger = logging.getLogger(__name__)
 
@@ -31,28 +27,13 @@ class SyncOrchestrator:
     def run(self) -> SyncRun:
         sync_run = SyncRun.objects.create(status=SyncRun.STATUS_RUNNING, started_at=timezone.now(), counts_json={})
         counts: dict[str, int] = {
-            "zenhub_payloads": 0,
             "github_issues": 0,
             "github_prs": 0,
             "github_commits": 0,
             "github_reviews": 0,
-            "excel_rows": 0,
-            "excel_warnings": 0,
         }
         error_messages: list[str] = []
-
-        zenhub_data: dict[str, Any] = {}
         github_data: dict[str, Any] = {}
-        excel_rows: list[dict[str, Any]] = []
-
-        try:
-            zenhub_data = self._sync_zenhub(sync_run)
-            sync_run.zenhub_ok = True
-            counts["zenhub_payloads"] = len(zenhub_data.get("payloads", []))
-        except Exception as exc:  # pragma: no cover - defensive path
-            logger.exception("ZenHub sync failed")
-            error_messages.append(f"ZenHub sync failed: {exc}")
-            sync_run.zenhub_ok = False
 
         try:
             github_data = self._sync_github(sync_run)
@@ -66,25 +47,13 @@ class SyncOrchestrator:
             error_messages.append(f"GitHub sync failed: {exc}")
             sync_run.github_ok = False
 
-        try:
-            excel_rows, warnings = self._sync_excel(sync_run)
-            sync_run.excel_ok = True
-            counts["excel_rows"] = len(excel_rows)
-            counts["excel_warnings"] = len(warnings)
-        except Exception as exc:  # pragma: no cover - defensive path
-            logger.exception("Excel import failed")
-            error_messages.append(f"Excel import failed: {exc}")
-            sync_run.excel_ok = False
+        if sync_run.github_ok:
+            try:
+                self._merge_canonical_records(github_data)
+            except Exception as exc:  # pragma: no cover - defensive path
+                logger.exception("Canonical merge failed")
+                error_messages.append(f"Canonical merge failed: {exc}")
 
-        # Merge canonical records. This section keeps partial-source resilience.
-        try:
-            self._merge_canonical_records(sync_run, zenhub_data, github_data, excel_rows)
-        except Exception as exc:  # pragma: no cover - defensive path
-            logger.exception("Canonical merge failed")
-            error_messages.append(f"Canonical merge failed: {exc}")
-
-        # Always create/update snapshots if at least one source succeeded.
-        if sync_run.zenhub_ok or sync_run.github_ok or sync_run.excel_ok:
             try:
                 project_snapshot, dev_count = self.snapshot_service.create_or_update_today_snapshots()
                 counts["project_snapshot_id"] = project_snapshot.id
@@ -95,56 +64,49 @@ class SyncOrchestrator:
 
         sync_run.finished_at = timezone.now()
         sync_run.counts_json = counts
+        sync_run.zenhub_ok = False
+        sync_run.excel_ok = False
 
-        if error_messages and (sync_run.zenhub_ok or sync_run.github_ok or sync_run.excel_ok):
-            sync_run.status = SyncRun.STATUS_PARTIAL
-        elif error_messages:
-            sync_run.status = SyncRun.STATUS_FAILED
-        else:
+        if sync_run.github_ok and not error_messages:
             sync_run.status = SyncRun.STATUS_SUCCESS
+        elif sync_run.github_ok:
+            sync_run.status = SyncRun.STATUS_PARTIAL
+        else:
+            sync_run.status = SyncRun.STATUS_FAILED
 
         sync_run.error_log = "\n".join(error_messages) if error_messages else ""
-        sync_run.notes = "Manual sync completed through orchestrator."
-        sync_run.save(update_fields=[
-            "zenhub_ok",
-            "github_ok",
-            "excel_ok",
-            "finished_at",
-            "status",
-            "counts_json",
-            "error_log",
-            "notes",
-            "updated_at",
-        ])
+        sync_run.notes = "Manual sync completed using GitHub as the only data source."
+        sync_run.save(
+            update_fields=[
+                "zenhub_ok",
+                "github_ok",
+                "excel_ok",
+                "finished_at",
+                "status",
+                "counts_json",
+                "error_log",
+                "notes",
+                "updated_at",
+            ]
+        )
         return sync_run
-
-    def _sync_zenhub(self, sync_run: SyncRun) -> dict[str, Any]:
-        repo_config = RepositoryConfig.objects.filter(is_active=True).first()
-        if not repo_config or not repo_config.zenhub_workspace_id:
-            raise ValueError("Active RepositoryConfig with zenhub_workspace_id is required.")
-
-        client = ZenHubClient()
-        workspace_snapshot = client.fetch_workspace_snapshot(
-            workspace_id=repo_config.zenhub_workspace_id,
-            board_id=repo_config.zenhub_board_id,
-        )
-        RawApiPayload.objects.create(
-            sync_run=sync_run,
-            source=RawApiPayload.SOURCE_ZENHUB,
-            endpoint_or_query_name="WorkspaceSnapshot",
-            external_id=str(repo_config.zenhub_board_id),
-            payload_json=to_jsonable(workspace_snapshot),
-        )
-
-        # Placeholder for additional issue-level queries as schema is validated in environment.
-        return {"payloads": [workspace_snapshot], "issues": []}
 
     def _sync_github(self, sync_run: SyncRun) -> dict[str, Any]:
         client = GitHubClient()
         metadata = client.get_repository_metadata()
         issues = client.list_issues(state="all")
         pull_requests = client.list_pull_requests(state="all")
-        commits = client.list_commits()
+        commits_branch = PullRequest.BRANCH_DEVELOP
+        commits = self._safe_list_commits(client, PullRequest.BRANCH_DEVELOP)
+        commits_main = self._safe_list_commits(client, PullRequest.BRANCH_MAIN)
+        if not commits:
+            # Fallback for repositories where `develop` does not exist.
+            commits_branch = self._normalize_branch_name(str(metadata.get("default_branch") or PullRequest.BRANCH_MAIN))
+            commits = self._safe_list_commits(client, commits_branch)
+        if not commits_main:
+            fallback_main_branch = self._normalize_branch_name(str(metadata.get("default_branch") or PullRequest.BRANCH_MAIN))
+            commits_main = self._safe_list_commits(client, fallback_main_branch)
+        issue_estimates: dict[int, float] = {}
 
         RawApiPayload.objects.create(
             sync_run=sync_run,
@@ -171,6 +133,23 @@ class SyncOrchestrator:
             endpoint_or_query_name="commits",
             payload_json=to_jsonable(commits),
         )
+        RawApiPayload.objects.create(
+            sync_run=sync_run,
+            source=RawApiPayload.SOURCE_GITHUB,
+            endpoint_or_query_name="commits_main",
+            payload_json=to_jsonable(commits_main),
+        )
+
+        try:
+            issue_estimates = client.fetch_issue_project_estimates()
+            RawApiPayload.objects.create(
+                sync_run=sync_run,
+                source=RawApiPayload.SOURCE_GITHUB,
+                endpoint_or_query_name="issue_project_estimates",
+                payload_json=to_jsonable(issue_estimates),
+            )
+        except Exception as exc:  # pragma: no cover - defensive path
+            logger.warning("Project estimate extraction skipped: %s", exc)
 
         review_count = 0
         reviews_by_pr: dict[int, list[dict[str, Any]]] = {}
@@ -194,102 +173,97 @@ class SyncOrchestrator:
             "issues": issues,
             "pull_requests": pull_requests,
             "commits": commits,
+            "commits_branch": commits_branch,
+            "commits_main": commits_main,
             "reviews_count": review_count,
             "reviews_by_pr": reviews_by_pr,
+            "issue_estimates": issue_estimates,
         }
 
-    def _sync_excel(self, sync_run: SyncRun) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        if not settings.EXCEL_MASTER_PATH:
-            raise ValueError("EXCEL_MASTER_PATH is not configured.")
-
-        importer = ExcelImporter(settings.EXCEL_MASTER_PATH)
-        rows, warnings = importer.normalize_rows()
-        normalized_rows = [asdict(row) for row in rows]
-
-        for row in normalized_rows:
-            RawApiPayload.objects.create(
-                sync_run=sync_run,
-                source=RawApiPayload.SOURCE_EXCEL,
-                endpoint_or_query_name="excel_row",
-                external_id=str(row.get("task_id") or ""),
-                payload_json=to_jsonable(row),
-            )
-
-        for warning in warnings:
-            RawApiPayload.objects.create(
-                sync_run=sync_run,
-                source=RawApiPayload.SOURCE_EXCEL,
-                endpoint_or_query_name="excel_warning",
-                external_id=str(warning.get("row_index")),
-                payload_json=to_jsonable(warning),
-            )
-
-        return normalized_rows, warnings
-
-    def _merge_canonical_records(
-        self,
-        sync_run: SyncRun,
-        zenhub_data: dict[str, Any],
-        github_data: dict[str, Any],
-        excel_rows: list[dict[str, Any]],
-    ) -> None:
+    def _merge_canonical_records(self, github_data: dict[str, Any]) -> None:
         github_issue_items = [item for item in github_data.get("issues", []) if not item.get("pull_request")]
+        issue_estimates: dict[int, float] = github_data.get("issue_estimates", {})
         work_items_by_issue_number = {
             item.github_issue_number: item
-            for item in self._merge_github_issues(github_issue_items)
+            for item in self._merge_github_issues(github_issue_items, issue_estimates)
             if item.github_issue_number is not None
         }
 
-        self._merge_pull_requests(github_data.get("pull_requests", []), github_data.get("reviews_by_pr", {}))
-        self._merge_commits(github_data.get("commits", []), work_items_by_issue_number)
+        self._merge_pull_requests(
+            github_data.get("pull_requests", []),
+            github_data.get("reviews_by_pr", {}),
+            work_items_by_issue_number,
+        )
+        self._merge_commits(
+            github_data.get("commits", []),
+            work_items_by_issue_number,
+            branch=str(github_data.get("commits_branch") or PullRequest.BRANCH_DEVELOP).lower(),
+        )
+        self._merge_commits(github_data.get("commits_main", []), work_items_by_issue_number, branch=PullRequest.BRANCH_MAIN)
 
-        for row in excel_rows:
-            task_id = str(row.get("task_id") or "")
-            matched = cautious_excel_issue_match(task_id, work_items_by_issue_number)
-            if matched:
-                item = self.merge_service.merge_work_item(excel_data=row)
-                self.merge_service.detect_conflicts(
-                    item,
-                    zenhub_issue=None,
-                    github_issue={"state": matched.current_status, "title": matched.external_title},
-                    excel_data=row,
-                )
-                ExcelImportRow.objects.create(
-                    sync_run=sync_run,
-                    task_id_raw=task_id,
-                    task_name_raw=str(row.get("task_name") or ""),
-                    responsible_raw=str(row.get("responsible") or ""),
-                    matched_work_item=item,
-                    import_status=ExcelImportRow.STATUS_MATCHED,
-                    normalized_payload_json=to_jsonable(row),
-                )
-            else:
-                item = self.merge_service.merge_work_item(excel_data=row)
-                ExcelImportRow.objects.create(
-                    sync_run=sync_run,
-                    task_id_raw=task_id,
-                    task_name_raw=str(row.get("task_name") or ""),
-                    responsible_raw=str(row.get("responsible") or ""),
-                    matched_work_item=item if item.canonical_key.startswith("xl:") else None,
-                    import_status=ExcelImportRow.STATUS_UNMATCHED,
-                    warning_message="Task ID did not match a known GitHub issue number; linked cautiously.",
-                    normalized_payload_json=to_jsonable(row),
-                )
-
-        for zenhub_issue in zenhub_data.get("issues", []):
-            self.merge_service.merge_work_item(zenhub_issue=zenhub_issue)
-
-    def _merge_github_issues(self, issues: list[dict[str, Any]]):
-        merged_items = []
+    def _merge_github_issues(self, issues: list[dict[str, Any]], issue_estimates: dict[int, float]) -> list[WorkItem]:
+        merged_items: list[WorkItem] = []
         for issue in issues:
-            item = self.merge_service.merge_work_item(github_issue=issue)
+            enriched_issue = dict(issue)
+            issue_number = issue.get("number")
+            if issue_number is not None and int(issue_number) in issue_estimates:
+                enriched_issue["_derived_estimate_points"] = issue_estimates[int(issue_number)]
+            item = self.merge_service.merge_work_item(github_issue=enriched_issue)
+            sprint = self._get_or_create_sprint_from_milestone(issue.get("milestone"))
+            if sprint:
+                self._link_work_item_to_sprint(item, sprint)
+            else:
+                WorkItemSprint.objects.filter(work_item=item, is_primary=True).update(is_primary=False)
             merged_items.append(item)
         return merged_items
+
+    def _get_or_create_sprint_from_milestone(self, milestone_payload: dict[str, Any] | None) -> Sprint | None:
+        if not milestone_payload:
+            return None
+        milestone_id = milestone_payload.get("id")
+        if not milestone_id:
+            return None
+
+        title = str(milestone_payload.get("title") or "").strip() or f"Milestone {milestone_id}"
+        created_at = self._parse_dt(milestone_payload.get("created_at"))
+        due_on = self._parse_dt(milestone_payload.get("due_on"))
+        today = timezone.localdate()
+
+        start_date = created_at.date() if created_at else (due_on.date() - timedelta(days=14) if due_on else today - timedelta(days=14))
+        end_date = due_on.date() if due_on else today + timedelta(days=14)
+        if end_date < start_date:
+            end_date = start_date
+
+        state = str(milestone_payload.get("state") or "").lower()
+        is_active = state == "open" and start_date <= today <= end_date
+
+        sprint, _ = Sprint.objects.update_or_create(
+            external_source=Sprint.SOURCE_MANUAL,
+            external_id=f"gh-milestone:{milestone_id}",
+            defaults={
+                "name": title,
+                "start_date": start_date,
+                "end_date": end_date,
+                "is_active": is_active,
+                "notes": "Auto-synced from GitHub milestone.",
+            },
+        )
+        return sprint
+
+    @staticmethod
+    def _link_work_item_to_sprint(work_item: WorkItem, sprint: Sprint) -> None:
+        WorkItemSprint.objects.filter(work_item=work_item, is_primary=True).exclude(sprint=sprint).update(is_primary=False)
+        WorkItemSprint.objects.update_or_create(
+            work_item=work_item,
+            sprint=sprint,
+            defaults={"is_primary": True},
+        )
 
     def _merge_pull_requests(
         self,
         pull_requests: list[dict[str, Any]],
         reviews_by_pr: dict[int, list[dict[str, Any]]],
+        work_items_by_issue_number: dict[int, WorkItem],
     ) -> None:
         for payload in pull_requests:
             if not payload.get("number"):
@@ -300,6 +274,7 @@ class SyncOrchestrator:
                 defaults={
                     "github_node_id": payload.get("node_id") or f"node-{payload.get('number')}",
                     "title": payload.get("title") or "",
+                    "base_branch": self._normalize_branch_name(str(((payload.get("base") or {}).get("ref") or PullRequest.BRANCH_MAIN))),
                     "author": author,
                     "state": payload.get("state") or "unknown",
                     "created_at_github": self._parse_dt(payload.get("created_at")) or timezone.now(),
@@ -314,14 +289,22 @@ class SyncOrchestrator:
 
             linked_issue_number = self._extract_issue_number(pr.title)
             if linked_issue_number:
-                pr.linked_work_item = self.merge_service.merge_work_item(
-                    github_issue={
-                        "number": linked_issue_number,
-                        "title": pr.title,
-                        "state": "open",
-                    }
-                )
-                pr.save(update_fields=["linked_work_item", "updated_at"])
+                linked_work_item = work_items_by_issue_number.get(linked_issue_number)
+                if not linked_work_item:
+                    linked_work_item = self.merge_service.merge_work_item(
+                        github_issue={
+                            "number": linked_issue_number,
+                            "title": pr.title,
+                            "state": "open",
+                            "assignee": payload.get("user"),
+                            "labels": [],
+                        }
+                    )
+                    work_items_by_issue_number[linked_issue_number] = linked_work_item
+
+                if pr.linked_work_item_id != linked_work_item.id:
+                    pr.linked_work_item = linked_work_item
+                    pr.save(update_fields=["linked_work_item", "updated_at"])
 
             reviews = reviews_by_pr.get(int(payload.get("number")), [])
             for review_payload in reviews:
@@ -339,9 +322,12 @@ class SyncOrchestrator:
                     },
                 )
 
-    def _merge_commits(self, commits: list[dict[str, Any]], work_items_by_issue_number: dict[int, Any]) -> None:
-        from apps.workitems.models import Commit as CommitModel
-
+    def _merge_commits(
+        self,
+        commits: list[dict[str, Any]],
+        work_items_by_issue_number: dict[int, WorkItem],
+        branch: str,
+    ) -> None:
         for payload in commits:
             if not payload.get("sha"):
                 continue
@@ -351,16 +337,76 @@ class SyncOrchestrator:
             message = commit_data.get("message") or ""
             issue_number = self._extract_issue_number(message)
             linked_work_item = work_items_by_issue_number.get(issue_number) if issue_number else None
+            committed_at = self._parse_dt(commit_data.get("author", {}).get("date")) or timezone.now()
 
-            CommitModel.objects.update_or_create(
+            commit, created = Commit.objects.get_or_create(
                 sha=payload.get("sha"),
                 defaults={
                     "author": author,
                     "message": message,
-                    "committed_at": self._parse_dt(commit_data.get("author", {}).get("date")) or timezone.now(),
+                    "committed_at": committed_at,
                     "linked_work_item": linked_work_item,
+                    "is_on_main_branch": self._normalize_branch_name(branch) == PullRequest.BRANCH_MAIN,
+                    "is_on_develop_branch": self._normalize_branch_name(branch) == PullRequest.BRANCH_DEVELOP,
                 },
             )
+            update_fields: list[str] = []
+            if not created:
+                if commit.author_id != (author.id if author else None):
+                    commit.author = author
+                    update_fields.append("author")
+                if commit.message != message:
+                    commit.message = message
+                    update_fields.append("message")
+                if commit.committed_at != committed_at:
+                    commit.committed_at = committed_at
+                    update_fields.append("committed_at")
+                if commit.linked_work_item_id != (linked_work_item.id if linked_work_item else None):
+                    commit.linked_work_item = linked_work_item
+                    update_fields.append("linked_work_item")
+                normalized_branch = self._normalize_branch_name(branch)
+                if normalized_branch == PullRequest.BRANCH_MAIN and not commit.is_on_main_branch:
+                    commit.is_on_main_branch = True
+                    update_fields.append("is_on_main_branch")
+                if normalized_branch == PullRequest.BRANCH_DEVELOP and not commit.is_on_develop_branch:
+                    commit.is_on_develop_branch = True
+                    update_fields.append("is_on_develop_branch")
+                if update_fields:
+                    update_fields.append("updated_at")
+                    commit.save(update_fields=update_fields)
+
+            if linked_work_item:
+                self._update_started_date_from_commit(linked_work_item, committed_at)
+
+    @staticmethod
+    def _safe_list_commits(client: GitHubClient, branch: str) -> list[dict[str, Any]]:
+        try:
+            return client.list_commits(sha=branch)
+        except Exception as exc:  # pragma: no cover - defensive path
+            logger.warning("Commit sync skipped for branch %s: %s", branch, exc)
+            return []
+
+    @staticmethod
+    def _normalize_branch_name(branch: str | None) -> str:
+        value = str(branch or "").strip().lower()
+        if value in {PullRequest.BRANCH_MAIN, "master"}:
+            return PullRequest.BRANCH_MAIN
+        if value in {PullRequest.BRANCH_DEVELOP, "dev"}:
+            return PullRequest.BRANCH_DEVELOP
+        return PullRequest.BRANCH_MAIN
+
+    def _update_started_date_from_commit(self, work_item: WorkItem, committed_at: datetime) -> None:
+        if work_item.date_started and work_item.date_started <= committed_at:
+            return
+
+        work_item.date_started = committed_at
+        if work_item.date_closed:
+            cycle = hours_between(work_item.date_started, work_item.date_closed)
+            if cycle is not None:
+                work_item.cycle_time_hours = Decimal(str(cycle))
+                work_item.cycle_time_methodology = "github_first_commit_to_closed"
+
+        work_item.save(update_fields=["date_started", "cycle_time_hours", "cycle_time_methodology", "updated_at"])
 
     @staticmethod
     def _extract_issue_number(text: str | None) -> int | None:

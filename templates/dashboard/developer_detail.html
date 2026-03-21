@@ -3,6 +3,7 @@
 {% block content %}
 <section class="bg-white rounded-xl shadow p-4">
   <h1 class="text-2xl font-semibold">{{ developer.display_name|default:developer.github_username }}</h1>
+  <p class="text-sm text-slate-600 mt-1">Personal activity view with assigned work, authored PRs, and historical snapshots.</p>
   <p class="text-sm text-slate-600">GitHub: {{ developer.github_username }}</p>
 </section>
 

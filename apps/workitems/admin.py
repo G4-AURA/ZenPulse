@@ -3,7 +3,6 @@ from django.contrib import admin
 from .models import (
     Commit,
     Developer,
-    ExcelImportRow,
     PullRequest,
     RepositoryConfig,
     ReviewEvent,
@@ -17,7 +16,7 @@ from .models import (
 
 @admin.register(RepositoryConfig)
 class RepositoryConfigAdmin(admin.ModelAdmin):
-    list_display = ("owner", "repo_name", "github_repo_id", "zenhub_workspace_id", "is_active", "updated_at")
+    list_display = ("owner", "repo_name", "github_repo_id", "is_active", "updated_at")
     list_filter = ("is_active",)
     search_fields = ("owner", "repo_name")
 
@@ -33,7 +32,7 @@ class DeveloperAdmin(admin.ModelAdmin):
 class SprintAdmin(admin.ModelAdmin):
     list_display = ("name", "external_source", "start_date", "end_date", "is_active")
     list_filter = ("external_source", "is_active")
-    search_fields = ("name", "external_id", "zenhub_milestone_id")
+    search_fields = ("name", "external_id")
 
 
 @admin.register(WorkItem)
@@ -49,7 +48,7 @@ class WorkItemAdmin(admin.ModelAdmin):
         "is_unassigned",
     )
     list_filter = ("current_status", "is_blocked", "is_unassigned", "item_type")
-    search_fields = ("canonical_key", "external_title", "github_issue_number", "zenhub_issue_id")
+    search_fields = ("canonical_key", "external_title", "github_issue_number")
 
 
 @admin.register(WorkItemSprint)
@@ -89,10 +88,3 @@ class WorkItemHistoryAdmin(admin.ModelAdmin):
 class SourceConflictAdmin(admin.ModelAdmin):
     list_display = ("work_item", "field_name", "resolution_status", "detected_at")
     list_filter = ("resolution_status", "field_name")
-
-
-@admin.register(ExcelImportRow)
-class ExcelImportRowAdmin(admin.ModelAdmin):
-    list_display = ("sync_run", "task_id_raw", "matched_work_item", "import_status", "warning_message")
-    list_filter = ("import_status",)
-    search_fields = ("task_id_raw", "task_name_raw", "responsible_raw")

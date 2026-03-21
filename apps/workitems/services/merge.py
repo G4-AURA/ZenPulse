@@ -2,17 +2,17 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
+import re
 from typing import Any
 
 from django.db import transaction
 from django.utils import timezone
 
 from apps.core.date_helpers import hours_between
-from apps.workitems.models import Developer, SourceConflict, WorkItem
+from apps.workitems.models import Developer, WorkItem
 from apps.workitems.services.history import record_work_item_history_if_changed
 from apps.workitems.services.matching import (
     derive_canonical_key,
-    derive_excel_identifier,
     find_work_item,
     normalize_title,
 )
@@ -20,11 +20,7 @@ from apps.workitems.services.matching import (
 
 class WorkItemMergeService:
     """
-    Canonical merge with strict source ownership.
-
-    ZenHub owns sprint/workflow/pipeline/estimate/blocked.
-    GitHub owns issue metadata and PR/commit/review entities.
-    Excel owns selected planning fields only.
+    Canonical merge for GitHub-backed work items.
     """
 
     @transaction.atomic
@@ -34,41 +30,40 @@ class WorkItemMergeService:
         github_issue: dict[str, Any] | None = None,
         excel_data: dict[str, Any] | None = None,
     ) -> WorkItem:
-        github_issue_number = github_issue.get("number") if github_issue else None
-        zenhub_issue_id = str(zenhub_issue.get("id")) if zenhub_issue and zenhub_issue.get("id") else None
-        excel_task_id = derive_excel_identifier(excel_data)
+        if not github_issue:
+            raise ValueError("GitHub issue payload is required for canonical merge.")
+        github_issue_number = github_issue.get("number")
 
         instance = find_work_item(
             github_issue_number=github_issue_number,
-            zenhub_issue_id=zenhub_issue_id,
-            excel_task_id=excel_task_id,
         )
         if not instance:
             instance = WorkItem(
                 canonical_key=derive_canonical_key(
                     github_issue_number=github_issue_number,
-                    zenhub_issue_id=zenhub_issue_id,
-                    excel_task_id=excel_task_id,
                 ),
-                external_title=(github_issue or zenhub_issue or excel_data or {}).get("title")
-                or (excel_data or {}).get("task_name")
-                or "Untitled",
-                normalized_title=normalize_title(
-                    (github_issue or zenhub_issue or excel_data or {}).get("title")
-                    or (excel_data or {}).get("task_name")
-                ),
+                external_title=(github_issue or {}).get("title") or "Untitled",
+                normalized_title=normalize_title((github_issue or {}).get("title")),
             )
 
-        if github_issue:
-            self._apply_github_fields(instance, github_issue)
-        if zenhub_issue:
-            self._apply_zenhub_fields(instance, zenhub_issue)
-        if excel_data:
-            self._apply_excel_fields(instance, excel_data)
+        self._apply_github_fields(instance, github_issue)
 
         instance.is_unassigned = instance.assignee_id is None
         if instance.date_created and instance.date_closed:
             instance.lead_time_hours = Decimal(str(hours_between(instance.date_created, instance.date_closed)))
+            if instance.date_started:
+                cycle = hours_between(instance.date_started, instance.date_closed)
+                if cycle is not None:
+                    instance.cycle_time_hours = Decimal(str(cycle))
+                    instance.cycle_time_methodology = "github_first_commit_to_closed"
+            else:
+                cycle = hours_between(instance.date_created, instance.date_closed)
+                if cycle is not None:
+                    instance.cycle_time_hours = Decimal(str(cycle))
+                    instance.cycle_time_methodology = "github_created_to_closed"
+        else:
+            instance.cycle_time_hours = None
+            instance.cycle_time_methodology = None
 
         instance.source_last_synced_at = timezone.now()
         instance.save()
@@ -78,9 +73,31 @@ class WorkItemMergeService:
     def _apply_github_fields(self, instance: WorkItem, github_issue: dict[str, Any]) -> None:
         instance.github_issue_number = github_issue.get("number")
         instance.github_node_id = github_issue.get("node_id")
+        instance.item_type = WorkItem.TYPE_ISSUE
         instance.external_title = github_issue.get("title") or instance.external_title
         instance.normalized_title = normalize_title(instance.external_title)
-        instance.current_status = self._map_github_state(github_issue.get("state"))
+        labels = github_issue.get("labels") or []
+        labels_lower = {self._extract_label_name(label).strip().lower() for label in labels if self._extract_label_name(label)}
+        in_progress = any(name in {"in progress", "in-progress", "doing", "wip"} for name in labels_lower)
+        instance.current_status = self._map_github_state(github_issue.get("state"), in_progress=in_progress)
+        instance.is_blocked = any(name in {"blocked", "blocker", "on hold", "on-hold"} for name in labels_lower)
+        instance.blocked_reason = "GitHub blocked label" if instance.is_blocked else ""
+
+        derived_estimate = github_issue.get("_derived_estimate_points")
+        estimate_points = None
+        if derived_estimate is not None:
+            try:
+                estimate_points = Decimal(str(derived_estimate))
+            except Exception:
+                estimate_points = None
+        if estimate_points is None:
+            estimate_points = self._extract_estimate_points(labels)
+        if estimate_points is None:
+            estimate_points = self._extract_estimate_points_from_text(
+                github_issue.get("title"),
+                github_issue.get("body"),
+            )
+        instance.estimate_points = estimate_points
 
         created_at = self._parse_dt(github_issue.get("created_at"))
         closed_at = self._parse_dt(github_issue.get("closed_at"))
@@ -89,55 +106,20 @@ class WorkItemMergeService:
         if closed_at:
             instance.date_closed = closed_at
 
+        milestone = github_issue.get("milestone") or {}
+        instance.pipeline_name = milestone.get("title") or None
+        milestone_due = self._parse_dt(milestone.get("due_on"))
+        instance.excel_deadline = milestone_due.date() if milestone_due else None
+
         assignee_data = github_issue.get("assignee")
-        if assignee_data and assignee_data.get("login"):
-            instance.assignee = self._get_or_create_developer(assignee_data.get("login"))
-
-    def _apply_zenhub_fields(self, instance: WorkItem, zenhub_issue: dict[str, Any]) -> None:
-        instance.zenhub_issue_id = str(zenhub_issue.get("id")) if zenhub_issue.get("id") else instance.zenhub_issue_id
-
-        if zenhub_issue.get("pipeline"):
-            pipeline_name = zenhub_issue.get("pipeline", {}).get("name")
-            if pipeline_name:
-                instance.pipeline_name = pipeline_name
-
-        if zenhub_issue.get("estimate") is not None:
-            points = zenhub_issue.get("estimate")
-            try:
-                instance.estimate_points = Decimal(str(points))
-            except Exception:
-                pass
-
-        labels = zenhub_issue.get("labels") or []
-        blocked = any(str(label).strip().upper() == "BLOCKED" for label in labels)
-        instance.is_blocked = blocked
-        instance.blocked_reason = "ZenHub BLOCKED label" if blocked else ""
-
-        status = zenhub_issue.get("state") or zenhub_issue.get("status")
-        if status:
-            instance.current_status = self._map_zenhub_status(status)
-
-    def _apply_excel_fields(self, instance: WorkItem, excel_data: dict[str, Any]) -> None:
-        instance.excel_date_assigned = excel_data.get("date_assigned")
-        instance.excel_deadline = excel_data.get("deadline")
-        instance.excel_estimated_hours = excel_data.get("estimated_time_h")
-        instance.excel_actual_hours = excel_data.get("actual_time_h")
-        instance.excel_delay_days = excel_data.get("delay_days")
-        instance.excel_delayed_flag = excel_data.get("delayed_flag")
-        instance.excel_notes = excel_data.get("notes")
-
-        start_date = excel_data.get("start_date")
-        end_date = excel_data.get("end_date")
-        if start_date:
-            instance.date_started = timezone.make_aware(datetime.combine(start_date, datetime.min.time()))
-        if end_date:
-            instance.date_closed = timezone.make_aware(datetime.combine(end_date, datetime.min.time()))
-
-        if instance.date_started and instance.date_closed:
-            cycle = hours_between(instance.date_started, instance.date_closed)
-            if cycle is not None:
-                instance.cycle_time_hours = Decimal(str(cycle))
-                instance.cycle_time_methodology = "excel_start_to_end"
+        assignees = github_issue.get("assignees") or []
+        selected_assignee = assignee_data
+        if not selected_assignee and assignees:
+            selected_assignee = assignees[0]
+        if selected_assignee and selected_assignee.get("login"):
+            instance.assignee = self._get_or_create_developer(selected_assignee.get("login"))
+        else:
+            instance.assignee = None
 
     def detect_conflicts(
         self,
@@ -146,31 +128,8 @@ class WorkItemMergeService:
         github_issue: dict[str, Any] | None,
         excel_data: dict[str, Any] | None,
     ) -> None:
-        if zenhub_issue and github_issue:
-            gh_state = self._map_github_state(github_issue.get("state"))
-            zh_state = self._map_zenhub_status(zenhub_issue.get("state") or zenhub_issue.get("status"))
-            if gh_state and zh_state and gh_state != zh_state:
-                SourceConflict.objects.create(
-                    work_item=work_item,
-                    field_name="status",
-                    zenhub_value=zh_state,
-                    github_value=gh_state,
-                    excel_value=None,
-                    detected_at=timezone.now(),
-                )
-
-        if excel_data and github_issue:
-            excel_title = (excel_data.get("task_name") or "").strip()
-            gh_title = (github_issue.get("title") or "").strip()
-            if excel_title and gh_title and normalize_title(excel_title) != normalize_title(gh_title):
-                SourceConflict.objects.create(
-                    work_item=work_item,
-                    field_name="title",
-                    zenhub_value=(zenhub_issue or {}).get("title") if zenhub_issue else None,
-                    github_value=gh_title,
-                    excel_value=excel_title,
-                    detected_at=timezone.now(),
-                )
+        # Single-source mode (GitHub only) intentionally suppresses cross-source conflicts.
+        return
 
     @staticmethod
     def _get_or_create_developer(username: str) -> Developer:
@@ -184,28 +143,63 @@ class WorkItemMergeService:
         return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
     @staticmethod
-    def _map_github_state(value: str | None) -> str:
+    def _map_github_state(value: str | None, in_progress: bool = False) -> str:
         if not value:
             return WorkItem.STATUS_UNKNOWN
         lowered = value.lower()
         if lowered == "open":
+            if in_progress:
+                return WorkItem.STATUS_IN_PROGRESS
             return WorkItem.STATUS_OPEN
         if lowered == "closed":
             return WorkItem.STATUS_CLOSED
         return WorkItem.STATUS_UNKNOWN
 
     @staticmethod
-    def _map_zenhub_status(value: str | None) -> str:
-        if not value:
-            return WorkItem.STATUS_UNKNOWN
-        lowered = value.lower()
-        if lowered in {"closed", "done"}:
-            return WorkItem.STATUS_CLOSED
-        if lowered in {"in_progress", "in progress", "progress"}:
-            return WorkItem.STATUS_IN_PROGRESS
-        if lowered in {"open", "todo", "new"}:
-            return WorkItem.STATUS_OPEN
-        return WorkItem.STATUS_UNKNOWN
+    def _extract_label_name(label: Any) -> str:
+        if isinstance(label, dict):
+            return str(label.get("name") or "")
+        return str(label or "")
+
+    @classmethod
+    def _extract_estimate_points(cls, labels: list[Any]) -> Decimal | None:
+        if not labels:
+            return None
+        patterns = [
+            re.compile(r"(?:sp|story\s*points?|points?|estimate|est|size)\s*[:= -]\s*(\d+(?:\.\d+)?)", re.IGNORECASE),
+            re.compile(r"(?:sp|story\s*points?|points?|estimate|est|size)\s*/\s*(\d+(?:\.\d+)?)", re.IGNORECASE),
+            re.compile(r"^(\d+(?:\.\d+)?)\s*(?:sp|pts|points?)$", re.IGNORECASE),
+            re.compile(r"^(?:sp|pts|points?)\s*(\d+(?:\.\d+)?)$", re.IGNORECASE),
+            re.compile(r"^(\d+(?:\.\d+)?)$"),
+        ]
+        for label in labels:
+            name = cls._extract_label_name(label).strip()
+            if not name:
+                continue
+            for pattern in patterns:
+                match = pattern.search(name)
+                if match:
+                    try:
+                        return Decimal(match.group(1))
+                    except Exception:
+                        continue
+        return None
+
+    @staticmethod
+    def _extract_estimate_points_from_text(title: str | None, body: str | None) -> Decimal | None:
+        text = f"{title or ''}\n{body or ''}"
+        patterns = [
+            re.compile(r"(?:story\s*points?|points?|estimate|estimaci[oó]n|sp|size)\s*[:=/ -]\s*(\d+(?:\.\d+)?)", re.IGNORECASE),
+            re.compile(r"\b(\d+(?:\.\d+)?)\s*(?:sp|pts|points?)\b", re.IGNORECASE),
+        ]
+        for pattern in patterns:
+            match = pattern.search(text)
+            if match:
+                try:
+                    return Decimal(match.group(1))
+                except Exception:
+                    continue
+        return None
 
 
 class WorkItemHistorySourceResolver:
@@ -215,10 +209,6 @@ class WorkItemHistorySourceResolver:
         github_issue: dict[str, Any] | None,
         excel_data: dict[str, Any] | None,
     ) -> str:
-        if zenhub_issue:
-            return "zenhub"
         if github_issue:
             return "github"
-        if excel_data:
-            return "excel"
         return "github"

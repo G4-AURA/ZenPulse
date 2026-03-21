@@ -52,7 +52,10 @@ class SnapshotService:
             "total_open_tasks": items.filter(current_status__in=[WorkItem.STATUS_OPEN, WorkItem.STATUS_IN_PROGRESS]).count(),
             "total_closed_tasks": items.filter(current_status=WorkItem.STATUS_CLOSED).count(),
             "blocked_tasks": items.filter(is_blocked=True).count(),
-            "overdue_tasks": self.metrics.overdue_queryset(snapshot_date).count(),
+            "overdue_tasks": items.filter(
+                current_status__in=[WorkItem.STATUS_OPEN, WorkItem.STATUS_IN_PROGRESS],
+                excel_deadline__lt=snapshot_date,
+            ).count(),
             "story_points_open": items.filter(current_status__in=[WorkItem.STATUS_OPEN, WorkItem.STATUS_IN_PROGRESS]).aggregate(
                 total=Sum("estimate_points")
             )["total"]
@@ -82,13 +85,11 @@ class SnapshotService:
             "blocked_tasks": items.filter(is_blocked=True).count(),
             "overdue_tasks": items.filter(
                 Q(excel_deadline__lt=snapshot_date, current_status__in=[WorkItem.STATUS_OPEN, WorkItem.STATUS_IN_PROGRESS])
-                | Q(excel_delayed_flag=True)
-                | Q(excel_delay_days__gt=0)
             ).count(),
             "story_points_completed": items.filter(current_status=WorkItem.STATUS_CLOSED).aggregate(total=Sum("estimate_points"))["total"]
             or 0,
-            "estimated_hours": items.aggregate(total=Sum("excel_estimated_hours"))["total"],
-            "actual_hours": items.aggregate(total=Sum("excel_actual_hours"))["total"],
+            "estimated_hours": items.aggregate(total=Sum("estimate_points"))["total"],
+            "actual_hours": items.aggregate(total=Sum("cycle_time_hours"))["total"],
             "commits_count": commits.count(),
             "prs_opened": prs.count(),
             "prs_merged": prs.filter(merged_at__isnull=False).count(),

@@ -17,3 +17,13 @@ class GitHubClientTests(SimpleTestCase):
         metadata = client.get_repository_metadata()
 
         self.assertEqual(metadata["name"], "Entrega-S1")
+
+    def test_extract_estimate_from_project_field_nodes(self):
+        nodes = [
+            {
+                "number": 5,
+                "field": {"name": "Estimate"},
+            }
+        ]
+        value = GitHubClient._extract_estimate_from_project_field_nodes(nodes)
+        self.assertEqual(value, 5.0)

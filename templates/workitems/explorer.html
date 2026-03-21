@@ -3,18 +3,49 @@
 {% block content %}
 <section class="bg-white rounded-xl shadow p-4">
   <h1 class="text-2xl font-semibold">Work Item Explorer</h1>
-  <form method="get" class="mt-3 grid lg:grid-cols-5 gap-2 items-end text-sm">
-    <div><label>Status</label><input type="text" name="status" value="{{ request.GET.status }}" class="w-full border rounded px-2 py-1"></div>
-    <div><label>Assignee</label><input type="text" name="assignee" value="{{ request.GET.assignee }}" class="w-full border rounded px-2 py-1"></div>
-    <div><label>Blocked</label><select name="is_blocked" class="w-full border rounded px-2 py-1"><option value="">Any</option><option value="true">True</option><option value="false">False</option></select></div>
-    <div><label>Unassigned</label><select name="is_unassigned" class="w-full border rounded px-2 py-1"><option value="">Any</option><option value="true">True</option><option value="false">False</option></select></div>
+  <p class="text-sm text-slate-600 mt-1">Browse and filter synchronized GitHub issues, including status, assignment, blockers, and due risk.</p>
+  <form method="get" class="mt-3 grid lg:grid-cols-7 gap-2 items-end text-sm">
+    <div>
+      <label>Status</label>
+      <select name="status" class="w-full border rounded px-2 py-1">
+        {% for value, label in filterset.form.fields.status.choices %}
+          <option value="{{ value }}" {% if request.GET.status == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label>Assignee</label>
+      <select name="assignee" class="w-full border rounded px-2 py-1">
+        {% for value, label in filterset.form.fields.assignee.choices %}
+          <option value="{{ value }}" {% if request.GET.assignee == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label>Milestone</label>
+      <select name="milestone" class="w-full border rounded px-2 py-1">
+        {% for value, label in filterset.form.fields.milestone.choices %}
+          <option value="{{ value }}" {% if request.GET.milestone == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label>Points</label>
+      <select name="points" class="w-full border rounded px-2 py-1">
+        {% for value, label in filterset.form.fields.points.choices %}
+          <option value="{{ value }}" {% if request.GET.points == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div><label>Blocked</label><select name="is_blocked" class="w-full border rounded px-2 py-1"><option value="">Any</option><option value="true" {% if request.GET.is_blocked == 'true' %}selected{% endif %}>True</option><option value="false" {% if request.GET.is_blocked == 'false' %}selected{% endif %}>False</option></select></div>
+    <div><label>Unassigned</label><select name="is_unassigned" class="w-full border rounded px-2 py-1"><option value="">Any</option><option value="true" {% if request.GET.is_unassigned == 'true' %}selected{% endif %}>True</option><option value="false" {% if request.GET.is_unassigned == 'false' %}selected{% endif %}>False</option></select></div>
     <button class="bg-slate-900 text-white rounded px-3 py-2">Apply</button>
   </form>
 </section>
 
 <section class="bg-white rounded-xl shadow p-4 overflow-auto">
   <table class="w-full text-sm">
-    <thead><tr class="border-b text-left"><th>Key</th><th>Title</th><th>Status</th><th>Pipeline</th><th>Assignee</th><th>Blocked</th><th>Overdue</th></tr></thead>
+    <thead><tr class="border-b text-left"><th>Key</th><th>Title</th><th>Status</th><th>Milestone</th><th>Points</th><th>Assignee</th><th>Blocked</th><th>Overdue</th></tr></thead>
     <tbody>
       {% for item in work_items %}
       <tr class="border-b">
@@ -22,14 +53,31 @@
         <td>{{ item.external_title }}</td>
         <td>{{ item.current_status }}</td>
         <td>{{ item.pipeline_name|default:'-' }}</td>
+        <td>{{ item.estimate_points|default:'-' }}</td>
         <td>{{ item.assignee.github_username|default:'Unassigned' }}</td>
         <td>{{ item.is_blocked }}</td>
-        <td>{% if item.excel_delayed_flag or item.excel_delay_days > 0 %}Yes{% else %}No{% endif %}</td>
+        <td>{% if item.excel_deadline and item.current_status != 'closed' and item.excel_deadline < today %}Yes{% else %}No{% endif %}</td>
       </tr>
       {% empty %}
-      <tr><td colspan="7">No work items.</td></tr>
+      <tr><td colspan="8">No work items.</td></tr>
       {% endfor %}
     </tbody>
   </table>
 </section>
+
+{% if is_paginated %}
+<section class="bg-white rounded-xl shadow p-4">
+  <div class="flex items-center justify-between text-sm">
+    <div>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</div>
+    <div class="flex gap-2">
+      {% if page_obj.has_previous %}
+        <a class="px-3 py-1 rounded border" href="?{% if query_params %}{{ query_params }}&{% endif %}page={{ page_obj.previous_page_number }}">Previous</a>
+      {% endif %}
+      {% if page_obj.has_next %}
+        <a class="px-3 py-1 rounded border" href="?{% if query_params %}{{ query_params }}&{% endif %}page={{ page_obj.next_page_number }}">Next</a>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endif %}
 {% endblock %}

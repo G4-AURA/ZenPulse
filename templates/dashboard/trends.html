@@ -3,11 +3,57 @@
 {% block content %}
 <section class="bg-white rounded-xl shadow p-4">
   <h1 class="text-2xl font-semibold">Trends</h1>
+  <p class="text-sm text-slate-600 mt-1">Visualizes delivery evolution over time using daily completion and snapshot metrics.</p>
+  <p class="text-sm text-slate-600">Period: {{ trend_date_from }} to {{ trend_date_to }}</p>
+  <form method="get" class="mt-3 flex gap-2 items-end">
+    <div>
+      <label class="text-sm">Sprint</label>
+      <select name="sprint" class="border rounded px-2 py-1">
+        <option value="">All history (from first PR)</option>
+        {% for s in sprints %}
+          <option value="{{ s.id }}" {% if selected_sprint_id == s.id|stringformat:'s' %}selected{% endif %}>{{ s.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="text-sm">Branch</label>
+      <select name="branch" class="border rounded px-2 py-1">
+        {% for branch in branch_options %}
+          <option value="{{ branch }}" {% if selected_branch == branch %}selected{% endif %}>{{ branch }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button class="bg-slate-900 text-white rounded px-3 py-2">Apply</button>
+  </form>
+</section>
+
+<section class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+  <article class="bg-white rounded-xl shadow p-4"><p class="text-xs text-slate-500">Closed Tasks</p><p class="text-2xl font-bold">{{ trend_closed_tasks }}</p></article>
+  <article class="bg-white rounded-xl shadow p-4"><p class="text-xs text-slate-500">Commits</p><p class="text-2xl font-bold">{{ trend_commits }}</p></article>
+  <article class="bg-white rounded-xl shadow p-4"><p class="text-xs text-slate-500">PRs Merged</p><p class="text-2xl font-bold">{{ trend_prs_merged }}</p></article>
+  <article class="bg-white rounded-xl shadow p-4"><p class="text-xs text-slate-500">Reviews</p><p class="text-2xl font-bold">{{ trend_reviews }}</p></article>
+  <article class="bg-white rounded-xl shadow p-4"><p class="text-xs text-slate-500">Avg Merge Hours</p><p class="text-2xl font-bold">{{ trend_avg_merge_time|default:'-' }}</p></article>
+  <article class="bg-white rounded-xl shadow p-4"><p class="text-xs text-slate-500">Code Churn (+/-)</p><p class="text-2xl font-bold">{{ trend_code_churn }}</p></article>
 </section>
 
 <section class="bg-white rounded-xl shadow p-4">
   <h2 class="font-semibold mb-2">Throughput Trend</h2>
-  <canvas id="trend-chart"></canvas>
+  <div class="h-80"><canvas id="trend-chart"></canvas></div>
+</section>
+
+<section class="bg-white rounded-xl shadow p-4">
+  <h2 class="font-semibold mb-2">Engineering Activity</h2>
+  <div class="h-80"><canvas id="activity-chart"></canvas></div>
+</section>
+
+<section class="bg-white rounded-xl shadow p-4">
+  <h2 class="font-semibold mb-2">Merge Time Trend</h2>
+  <div class="h-80"><canvas id="merge-time-chart"></canvas></div>
+</section>
+
+<section class="bg-white rounded-xl shadow p-4">
+  <h2 class="font-semibold mb-2">Code Churn Trend</h2>
+  <div class="h-80"><canvas id="churn-chart"></canvas></div>
 </section>
 
 <section class="bg-white rounded-xl shadow p-4 overflow-auto">
@@ -25,6 +71,23 @@
 {% block scripts %}
 <script>
   const trendData = JSON.parse('{{ throughput_chart_json|escapejs }}');
-  new Chart(document.getElementById('trend-chart'), { type: 'line', data: trendData });
+  const activityData = JSON.parse('{{ activity_chart_json|escapejs }}');
+  const mergeTimeData = JSON.parse('{{ merge_time_chart_json|escapejs }}');
+  const churnData = JSON.parse('{{ churn_chart_json|escapejs }}');
+  new Chart(document.getElementById('trend-chart'), { type: 'line', data: trendData, options: { responsive: true, maintainAspectRatio: false } });
+  new Chart(document.getElementById('activity-chart'), { type: 'line', data: activityData, options: { responsive: true, maintainAspectRatio: false } });
+  new Chart(document.getElementById('merge-time-chart'), {
+    type: 'line',
+    data: mergeTimeData,
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        y: { type: 'linear', position: 'left' },
+        y1: { type: 'linear', position: 'right', grid: { drawOnChartArea: false } }
+      }
+    }
+  });
+  new Chart(document.getElementById('churn-chart'), { type: 'bar', data: churnData, options: { responsive: true, maintainAspectRatio: false } });
 </script>
 {% endblock %}

@@ -3,10 +3,12 @@
 {% block content %}
 <section class="bg-white rounded-xl shadow p-4">
   <h1 class="text-2xl font-semibold">Overview Dashboard</h1>
+  <p class="text-sm text-slate-600 mt-1">High-level health view of delivery, review activity, and throughput for the selected period.</p>
   <p class="text-sm text-slate-600 mt-1">Active sprint: {{ active_sprint.name|default:'N/A' }}</p>
-  <form method="get" class="mt-4 grid md:grid-cols-4 gap-3 items-end">
+  <form method="get" class="mt-4 grid md:grid-cols-5 gap-3 items-end">
     <div>{{ form.sprint.label_tag }} {{ form.sprint }}</div>
     <div>{{ form.developer.label_tag }} {{ form.developer }}</div>
+    <div>{{ form.branch.label_tag }} {{ form.branch }}</div>
     <div>{{ form.date_from.label_tag }} {{ form.date_from }}</div>
     <div>{{ form.date_to.label_tag }} {{ form.date_to }}</div>
     <button class="bg-slate-900 text-white rounded px-4 py-2 w-40">Apply Filters</button>
@@ -17,13 +19,13 @@
 
 <section class="bg-white rounded-xl shadow p-4">
   <h2 class="font-semibold mb-2">Throughput Trend</h2>
-  <canvas id="throughput-chart" height="100"></canvas>
+  <div class="h-80"><canvas id="throughput-chart"></canvas></div>
 </section>
 {% endblock %}
 {% block scripts %}
 <script>
   const throughputData = JSON.parse('{{ throughput_chart_json|escapejs }}');
-  if (throughputData && throughputData.labels) {
+  if (throughputData && throughputData.labels && throughputData.labels.length > 0) {
     new Chart(document.getElementById('throughput-chart'), {
       type: 'line',
       data: throughputData,

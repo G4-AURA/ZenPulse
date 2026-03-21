@@ -3,12 +3,15 @@
 {% block content %}
 <section class="bg-white rounded-xl shadow p-4">
   <h1 class="text-2xl font-semibold">Sprint Dashboard</h1>
+  <p class="text-sm text-slate-600 mt-1">Tracks delivery progress for a selected sprint, including daily throughput and team rankings.</p>
+  <p class="text-sm text-slate-600">Period: {{ period_start }} to {{ period_end }}</p>
   <form method="get" class="mt-3 flex gap-2 items-end">
     <div>
       <label class="text-sm">Sprint</label>
       <select name="sprint" class="border rounded px-2 py-1">
+        <option value="">Auto (active/latest)</option>
         {% for s in sprints %}
-          <option value="{{ s.id }}" {% if sprint and s.id == sprint.id %}selected{% endif %}>{{ s.name }}</option>
+          <option value="{{ s.id }}" {% if selected_sprint_id == s.id|stringformat:'s' %}selected{% endif %}>{{ s.name }}</option>
         {% endfor %}
       </select>
     </div>
@@ -20,20 +23,20 @@
 </section>
 
 <section class="grid lg:grid-cols-2 gap-4">
-  <article class="bg-white rounded-xl shadow p-4"><h2 class="font-semibold mb-2">Daily Completion</h2><canvas id="daily-completion"></canvas></article>
-  <article class="bg-white rounded-xl shadow p-4"><h2 class="font-semibold mb-2">Daily Points</h2><canvas id="daily-points"></canvas></article>
+  <article class="bg-white rounded-xl shadow p-4"><h2 class="font-semibold mb-2">Daily Completion</h2><div class="h-80"><canvas id="daily-completion"></canvas></div></article>
+  <article class="bg-white rounded-xl shadow p-4"><h2 class="font-semibold mb-2">Daily Points</h2><div class="h-80"><canvas id="daily-points"></canvas></div></article>
 </section>
 
 <section class="bg-white rounded-xl shadow p-4">
   <h2 class="font-semibold mb-2">Rankings (Current Sprint)</h2>
   <div class="overflow-auto">
     <table class="w-full text-sm">
-      <thead><tr class="text-left border-b"><th>Developer</th><th>Tasks Closed</th><th>PRs Merged</th><th>Reviews</th></tr></thead>
+      <thead><tr class="text-left border-b"><th>Developer</th><th>Tasks Closed</th></tr></thead>
       <tbody>
       {% for row in rankings.tasks_closed %}
-        <tr class="border-b"><td>{{ row.assignee__github_username|default:'Unassigned' }}</td><td>{{ row.value }}</td><td>-</td><td>-</td></tr>
+        <tr class="border-b"><td>{{ row.assignee__github_username|default:'Unassigned' }}</td><td>{{ row.value }}</td></tr>
       {% empty %}
-        <tr><td colspan="4" class="py-3 text-slate-500">No ranking data yet.</td></tr>
+        <tr><td colspan="2" class="py-3 text-slate-500">No ranking data yet.</td></tr>
       {% endfor %}
       </tbody>
     </table>
@@ -44,7 +47,7 @@
 <script>
   const completionData = JSON.parse('{{ daily_completion_chart_json|escapejs }}');
   const pointsData = JSON.parse('{{ daily_points_chart_json|escapejs }}');
-  new Chart(document.getElementById('daily-completion'), { type: 'line', data: completionData });
-  new Chart(document.getElementById('daily-points'), { type: 'line', data: pointsData });
+  new Chart(document.getElementById('daily-completion'), { type: 'line', data: completionData, options: { responsive: true, maintainAspectRatio: false } });
+  new Chart(document.getElementById('daily-points'), { type: 'line', data: pointsData, options: { responsive: true, maintainAspectRatio: false } });
 </script>
 {% endblock %}

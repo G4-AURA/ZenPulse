@@ -3,6 +3,7 @@
 {% block content %}
 <section class="max-w-2xl mx-auto bg-white rounded-xl shadow p-6">
   <h1 class="text-2xl font-semibold mb-4">Add Commentary</h1>
+  <p class="text-sm text-slate-600 mb-4">Create narrative context for a scope (project, sprint, or developer) to complement quantitative dashboards.</p>
   <form method="post" class="space-y-3">
     {% csrf_token %}
     {{ form.as_p }}

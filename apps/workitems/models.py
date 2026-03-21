@@ -171,9 +171,17 @@ class WorkItemSprint(TimeStampedModel):
 
 
 class PullRequest(TimeStampedModel):
+    BRANCH_MAIN = "main"
+    BRANCH_DEVELOP = "develop"
+    BRANCH_CHOICES = [
+        (BRANCH_MAIN, "Main"),
+        (BRANCH_DEVELOP, "Develop"),
+    ]
+
     github_pr_number = models.IntegerField(unique=True)
     github_node_id = models.CharField(max_length=255, unique=True)
     title = models.CharField(max_length=500)
+    base_branch = models.CharField(max_length=64, default=BRANCH_DEVELOP)
     author = models.ForeignKey(
         "workitems.Developer",
         related_name="pull_requests_authored",
@@ -211,6 +219,8 @@ class PullRequest(TimeStampedModel):
 
 class Commit(TimeStampedModel):
     sha = models.CharField(max_length=64, unique=True)
+    is_on_main_branch = models.BooleanField(default=False)
+    is_on_develop_branch = models.BooleanField(default=False)
     author = models.ForeignKey(
         "workitems.Developer",
         related_name="commits",
@@ -236,7 +246,12 @@ class Commit(TimeStampedModel):
     )
 
     class Meta:
-        indexes = [models.Index(fields=["author"]), models.Index(fields=["committed_at"])]
+        indexes = [
+            models.Index(fields=["author"]),
+            models.Index(fields=["committed_at"]),
+            models.Index(fields=["is_on_main_branch"]),
+            models.Index(fields=["is_on_develop_branch"]),
+        ]
 
     def __str__(self) -> str:
         return self.sha

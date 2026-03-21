@@ -3,13 +3,15 @@
 {% block content %}
 <section class="bg-white rounded-xl shadow p-4">
   <h1 class="text-2xl font-semibold">{{ work_item.canonical_key }}</h1>
+  <p class="text-sm text-slate-600 mt-1">Detailed lifecycle view of a single work item synchronized from GitHub.</p>
   <p class="text-slate-700">{{ work_item.external_title }}</p>
   <div class="grid md:grid-cols-2 gap-3 mt-4 text-sm">
     <div><strong>Status:</strong> {{ work_item.current_status }}</div>
-    <div><strong>Pipeline:</strong> {{ work_item.pipeline_name|default:'-' }}</div>
+    <div><strong>Milestone:</strong> {{ work_item.pipeline_name|default:'-' }}</div>
     <div><strong>Assignee:</strong> {{ work_item.assignee.github_username|default:'Unassigned' }}</div>
     <div><strong>Blocked:</strong> {{ work_item.is_blocked }} {% if work_item.blocked_reason %}({{ work_item.blocked_reason }}){% endif %}</div>
     <div><strong>Estimate Points:</strong> {{ work_item.estimate_points|default:'-' }}</div>
+    <div><strong>Milestone Due:</strong> {{ work_item.excel_deadline|default:'-' }}</div>
     <div><strong>Cycle Time Hours:</strong> {{ work_item.cycle_time_hours|default:'-' }} ({{ work_item.cycle_time_methodology|default:'n/a' }})</div>
   </div>
 </section>

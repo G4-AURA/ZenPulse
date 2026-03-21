@@ -4,7 +4,7 @@ from apps.sync.services.orchestrator import SyncOrchestrator
 
 
 class Command(BaseCommand):
-    help = "Run manual sync across ZenHub, GitHub, and Excel sources."
+    help = "Run manual sync using GitHub as the single source."
 
     def handle(self, *args, **options):
         sync_run = SyncOrchestrator().run()

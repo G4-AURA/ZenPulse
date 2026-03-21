@@ -11,7 +11,7 @@ from apps.workitems.models import Sprint, WorkItem
 class SprintReportContextBuilder:
     def build(self, sprint: Sprint) -> dict:
         metrics = MetricsService()
-        rankings = RankingService().build_rankings(sprint.start_date, sprint.end_date)
+        rankings = RankingService().build_rankings(sprint.start_date, sprint.end_date, sprint=sprint)
 
         return {
             "sprint": sprint,
