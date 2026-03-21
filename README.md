@@ -1,6 +1,6 @@
 # zenpulse
 
-Standalone Django analytics application for ZenHub + GitHub + Excel performance reporting.
+Standalone Django analytics application for GitHub performance reporting.
 
 ## Quickstart
 
